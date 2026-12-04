@@ -1,0 +1,58 @@
+name: Build Reloc iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: |
+          xcodegen generate
+          ls -la Reloc.xcodeproj
+
+      - name: Build Reloc
+        run: |
+          mkdir -p build-output
+          set -o pipefail
+          xcodebuild build \
+            -project Reloc.xcodeproj \
+            -scheme Reloc \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build-output/build.log
+
+      - name: Package unsigned IPA
+        if: success()
+        run: |
+          mkdir -p build/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/Reloc.app build/Payload/
+          cd build
+          zip -qr ../build-output/Reloc-unsigned.ipa Payload
+
+      - name: Upload build results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reloc-build-results
+          path: build-output/
+          if-no-files-found: warn
+          retention-days: 7
